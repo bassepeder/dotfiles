@@ -24,7 +24,8 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 zstyle ':completion::complete:*' gain-privileges 1
 
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
-[ -f /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ] &&
+# not in cmode (scripts/cmode), which keeps the shell bare
+[ -z "$CMODE" ] && [ -f /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ] &&
   source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 
 [ -f /opt/homebrew/opt/fzf/shell/completion.zsh ] && source /opt/homebrew/opt/fzf/shell/completion.zsh
@@ -49,8 +50,7 @@ if command -v eza >/dev/null; then
 fi
 if command -v bat >/dev/null; then
   alias cat='bat'
-  export BAT_THEME_LIGHT="Catppuccin Latte"
-  export BAT_THEME_DARK="Catppuccin Mocha"
+  # light/dark themes come from ~/.config/bat/config, written by theme/theme
   export MANPAGER="sh -c 'col -bx | bat -l man -p'"
   export MANROFFOPT="-c"
 fi
@@ -62,7 +62,20 @@ alias v="nvim"
 
 command -v fnm >/dev/null && eval "$(fnm env --use-on-cd)"
 export STARSHIP_CACHE="$HOME/.cache/starship"
-eval "$(starship init zsh)"
+if [ -n "$CMODE" ]; then
+  # cmode (scripts/cmode): plain BSD tools, a bare prompt, strict C99 builds
+  # (`make foo` builds foo.c with these via make's built-in rules) and nvim-c
+  unalias ls ll la lt cat 2>/dev/null
+  alias ll='ls -l' la='ls -la'
+  unset MANPAGER MANROFFOPT
+  export NVIM_APPNAME=nvim-c
+  export CC=cc
+  export CFLAGS='-std=c99 -Wall -Wextra -Wpedantic -g -O0 -fsanitize=address,undefined'
+  PROMPT='%(?..[%?] )%~ $ '
+  RPROMPT=''
+else
+  eval "$(starship init zsh)"
+fi
 
 bindkey -v
 
@@ -93,7 +106,7 @@ where-from() { realpath "$(which "$1")" }
 url-sha256() { curl -sL "$1" | shasum -a 256 | cut -d ' ' -f 1 | xxd -r -p | base64 }
 c() { printf "%s\n" "$@" | bc -l }
 dl() { $HOME/dotfiles/yabai/scripts/dev-layout.sh }
-# btop can't follow the macOS appearance itself, so pick the theme at launch
+# btop can't follow the macOS appearance itself, so pick the theme at launch (see theme/theme)
 #btop() { command btop --themes-dir ~/.config/btop/themes/$(defaults read -g AppleInterfaceStyle &>/dev/null && echo mocha || echo latte) "$@" }
 
 btop () {
@@ -107,7 +120,7 @@ btop () {
     fi
 
     local theme
-    theme=$(defaults read -g AppleInterfaceStyle &>/dev/null && echo mocha || echo latte)
+    theme=$("$HOME/.config/theme/theme" variant)
 
     command /opt/homebrew/bin/btop \
         --config "$config" \
