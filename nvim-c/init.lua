@@ -2,22 +2,18 @@
 -- Used inside cmode windows (scripts/cmode), where .zshrc sets NVIM_APPNAME=nvim-c.
 -- Run it anywhere else with `NVIM_APPNAME=nvim-c nvim`.
 --
---   <leader>m   build: `make`, or `make <file>` via make's built-in rules
---   <leader>r   `make run` if the Makefile has it, else ./<file>, in a terminal split  (:Run [cmd])
---   <leader>d   debug ./<file> with lldb              (:Debug [prog])
---   <leader>a   show the assembly for this file       (:Asm)
---   :Hex        toggle a hex view of the buffer (open binaries with `nvim -b`)
---   :Font [id]  switch this cmode window's font (a picker without an id)
---   K           man page (section 3 first, so libc)
---   gd ge       definition;  gD gE declaration;  gI implementation;  gy type definition
---   gn grr      references;  grn rename;  gK gh hover   (the main config's keys)
---   ]d [d       next/previous diagnostic, with its message;  <C-w>d  show it again
---   <leader><space> <leader>f   fuzzy-find files (fzf);  <leader>/  grep
---   <leader>, <leader>b         open buffers;  -  file browser
---   ?           this list as a cheat sheet in a popup   (:Keys)
---   q           close the quickfix list, man/help pages and the :Asm view
+--   ,ff  ,fg  ,fb   find files / grep / open buffers (fzf)
+--   Space e       file explorer (netrw sidebar)
+--   Space Space   list the problems (errors first)
+--   ,qf           show or hide the quickfix list
+--   gd ge  gr gn  gD gE  gI  gy  K gh  gK  ]] [[  ,cr  ,ca   LSP keys as in the main config
+--   M             man page for the word (system calls and libc first)
+--   ]d [d         next/previous problem, with its message
+--   ?             all of this as a cheat sheet   (:Keys)
+--   :make :Run :Debug :Asm :Hex :Font   see the cheat sheet
 
-vim.g.mapleader = " "
+vim.g.mapleader = "," -- as in the main config
+vim.g.maplocalleader = ","
 vim.g.c_syntax_for_h = 1 -- .h is C, not C++
 
 local o = vim.opt
@@ -30,7 +26,7 @@ o.softtabstop = -1 -- follow shiftwidth
 o.tabstop = 8 -- how wide a real tab shows
 o.list = true -- make tabs and trailing spaces visible, so a mix stands out
 o.listchars = { tab = "» ", trail = "·", nbsp = "+" }
-o.cinoptions = ":0,l1,t0" -- case labels at the switch, return type on its own
+o.cinoptions = "l1,t0" -- case labels one step in from the switch, like .clang-format
 o.mouse = ""
 o.clipboard = "unnamedplus"
 o.undofile = true
@@ -227,58 +223,144 @@ vim.api.nvim_create_autocmd("LspAttach", {
   end,
 })
 
+-- :w formats C with clang-format, built into clangd. It uses the nearest
+-- .clang-format above the file: the project's, or else ~/.clang-format.
+vim.api.nvim_create_autocmd("BufWritePre", {
+  pattern = { "*.c", "*.h" },
+  callback = function(args)
+    if #vim.lsp.get_clients({ bufnr = args.buf, name = "clangd" }) > 0 then
+      vim.lsp.buf.format({ bufnr = args.buf, name = "clangd", timeout_ms = 2000 })
+    end
+  end,
+})
+
 local map = vim.keymap.set
 
--- K: man pages, libc (section 3) first
-map("n", "K", function()
-  local word = vim.fn.expand("<cword>")
-  if not pcall(vim.cmd.Man, { args = { "3", word } }) and not pcall(vim.cmd.Man, word) then
-    vim.notify("No manual entry for " .. word, vim.log.levels.WARN)
-  end
-end, { desc = "man page" })
-map("n", "gK", vim.lsp.buf.hover, { desc = "clangd hover" })
-
--- the same go-to keys as the main config (LazyVim's plus its own ge/gE/gn/gh);
--- with several results they open in the quickfix list
+-- The LSP keys of the main config: LazyVim's defaults plus its own ge, gE,
+-- gn and gh, on Neovim's built-in LSP instead of Snacks pickers. Several
+-- results open in the quickfix list. M opens the man page.
 local lsp = vim.lsp.buf
-for keys, def in pairs({
-  gd = { lsp.definition, "definition" },
-  ge = { lsp.definition, "definition" },
-  gD = { lsp.declaration, "declaration" },
-  gE = { lsp.declaration, "declaration" },
-  gI = { lsp.implementation, "implementation" },
-  gy = { lsp.type_definition, "type definition" },
-  gn = { lsp.references, "references" },
-  gh = { lsp.hover, "hover" },
-}) do
-  map("n", keys, function()
-    def[1]()
-  end, { desc = def[2] })
+local lsp_keys = {
+  { "gd", lsp.definition, "definition" },
+  { "ge", lsp.definition, "definition" },
+  { "gr", lsp.references, "references" },
+  { "gn", lsp.references, "references" },
+  { "gD", lsp.declaration, "declaration" },
+  { "gE", lsp.declaration, "declaration" },
+  { "gI", lsp.implementation, "implementation" },
+  { "gy", lsp.type_definition, "type definition" },
+  { "K", lsp.hover, "hover" },
+  { "gh", lsp.hover, "hover" },
+  { "gK", lsp.signature_help, "signature help" },
+  { "<leader>cr", lsp.rename, "rename" },
+  { "<leader>ca", lsp.code_action, "code action", { "n", "x" } },
+  {
+    "<leader>cA",
+    function()
+      lsp.code_action({ context = { only = { "source" }, diagnostics = {} } })
+    end,
+    "source action",
+  },
+  { "<leader>ss", lsp.document_symbol, "symbols in the file" },
+  { "<space>o", lsp.document_symbol, "symbols in the file" },
+  { "<leader>sS", lsp.workspace_symbol, "symbols in the project" },
+  { "<space>O", lsp.workspace_symbol, "symbols in the project" },
+}
+for _, k in ipairs(lsp_keys) do
+  map(k[4] or "n", k[1], function()
+    k[2]()
+  end, { desc = k[3], nowait = k[1] == "gr" })
+end
+map("i", "<C-k>", lsp.signature_help, { desc = "signature help" })
+
+-- M: the man page for the word under the cursor. System calls (section 2)
+-- and the C library (3) come first, so open is open(2) and printf is
+-- printf(3), not the shell command or a Perl module.
+map("n", "M", function()
+  local word = vim.fn.expand("<cword>")
+  for _, args in ipairs({ { "2", word }, { "3", word }, { word } }) do
+    if pcall(vim.cmd.Man, { args = args }) then
+      return
+    end
+  end
+  vim.notify("No man page for " .. word, vim.log.levels.WARN)
+end, { desc = "man page" })
+
+-- ]] / [[ (and Alt-n / Alt-p): the next/previous use of the word under the
+-- cursor, as clangd sees it, like Snacks.words in the main config
+local function jump_use(dir)
+  local client = vim.lsp.get_clients({ bufnr = 0, method = "textDocument/documentHighlight" })[1]
+  if not client then
+    return
+  end
+  local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+  client:request("textDocument/documentHighlight", params, function(err, result)
+    if err or not result or #result == 0 then
+      return
+    end
+    local starts = vim.tbl_map(function(h)
+      return { h.range.start.line + 1, h.range.start.character }
+    end, result)
+    table.sort(starts, function(a, b)
+      return a[1] < b[1] or (a[1] == b[1] and a[2] < b[2])
+    end)
+    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+    local function after(p)
+      return p[1] > row or (p[1] == row and p[2] > col)
+    end
+    local target
+    if dir > 0 then
+      for _, p in ipairs(starts) do
+        if after(p) then
+          target = p
+          break
+        end
+      end
+      target = target or starts[1]
+    else
+      for i = #starts, 1, -1 do
+        local p = starts[i]
+        if p[1] < row or (p[1] == row and p[2] < col) then
+          target = p
+          break
+        end
+      end
+      target = target or starts[#starts]
+    end
+    vim.cmd("normal! m'")
+    vim.api.nvim_win_set_cursor(0, target)
+  end, 0)
+end
+for _, k in ipairs({ { "]]", 1 }, { "[[", -1 }, { "<A-n>", 1 }, { "<A-p>", -1 } }) do
+  map("n", k[1], function()
+    jump_use(k[2])
+  end, { desc = k[2] > 0 and "next use" or "previous use" })
 end
 
--- build: a Makefile if there is one, else make's built-in rule for this file,
--- which compiles foo.c into foo with $CC and $CFLAGS
+-- without a Makefile, make's built-in rule compiles foo.c into foo with
+-- $CC and $CFLAGS
 local function target()
   return vim.fn.expand("%:r")
 end
 local function has_makefile()
   return vim.fn.filereadable("Makefile") == 1 or vim.fn.filereadable("makefile") == 1
 end
-map("n", "<leader>m", function()
-  vim.cmd("silent! write")
-  vim.o.makeprg = has_makefile() and "make" or ("make " .. target())
-  vim.cmd("silent make!")
-  -- errors and warnings both open the list
-  local problems = #vim.tbl_filter(function(item)
-    return item.valid == 1
-  end, vim.fn.getqflist())
-  if problems > 0 then
+-- :make builds. It saves first, uses the Makefile if there is one (else
+-- `make <file>`), and opens the quickfix list when there are problems.
+o.autowrite = true
+vim.api.nvim_create_autocmd("BufEnter", {
+  callback = function()
+    if vim.bo.buftype == "" then
+      vim.bo.makeprg = has_makefile() and "make" or ("make " .. target())
+    end
+  end,
+})
+vim.api.nvim_create_autocmd("QuickFixCmdPost", {
+  pattern = "make",
+  callback = function()
     vim.cmd("botright cwindow")
-  else
-    vim.cmd("cclose")
-    vim.api.nvim_echo({ { vim.o.makeprg .. ": ok" } }, false, {})
-  end
-end, { desc = "make" })
+  end,
+})
 
 local function term(cmd)
   vim.cmd("botright 15split")
@@ -323,8 +405,6 @@ end, { nargs = "*", complete = "file" })
 vim.api.nvim_create_user_command("Debug", function(args)
   term("lldb -- " .. (args.args ~= "" and args.args or ("./" .. target())))
 end, { nargs = "*", complete = "file" })
-map("n", "<leader>r", "<cmd>Run<cr>", { desc = "run" })
-map("n", "<leader>d", "<cmd>Debug<cr>", { desc = "debug with lldb" })
 
 -- assembly for the current file at -O2, without the assembler directives
 vim.api.nvim_create_user_command("Asm", function()
@@ -365,7 +445,6 @@ vim.api.nvim_create_user_command("Asm", function()
     vim.cmd("wincmd p")
   end
 end, {})
-map("n", "<leader>a", "<cmd>Asm<cr>", { desc = "assembly" })
 
 -- q closes the panes that pop up (the quickfix list, man and help pages),
 -- like in the main config. The :Asm view sets its own above.
@@ -401,7 +480,7 @@ vim.api.nvim_create_autocmd("FileType", {
     vim.keymap.set("n", "<S-Tab>", step("prev", "last"), { buffer = args.buf, desc = "previous entry" })
 
     -- Enter jumps to the entry and closes the list, like a picker would;
-    -- Esc closes it too (q is set above). ]q / [q or Space q bring it back.
+    -- Esc closes it too (q is set above). ]q / [q or ,qf bring it back.
     local p = loclist and "l" or "c"
     vim.keymap.set("n", "<CR>", function()
       local entry = vim.fn.line(".")
@@ -412,8 +491,8 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- Space q: show the quickfix list again, or close it, from any window
-map("n", "<leader>q", function()
+-- ,qf: show the quickfix list again, or close it, from any window
+map("n", "<leader>qf", function()
   for _, win in ipairs(vim.fn.getwininfo()) do
     if win.quickfix == 1 and win.loclist == 0 then
       vim.cmd("cclose")
@@ -487,51 +566,55 @@ end, {
 -- ? : a cheat sheet in a popup, since there's no which-key here
 local cheatsheet = {
   "",
-  " Space is the leader: press Space, then the key.",
+  " , is the leader, like in the main config.",
   "",
-  " BUILD AND RUN",
-  "   Space m         build (make, or make <file>)",
-  "   Space r         run: make run, or else ./<file>  (:Run [cmd])",
-  "   Space d         debug ./<file> with lldb       (:Debug [prog])",
-  "   Space a         the file's assembly beside it  (:Asm)",
-  "   Esc Esc         leave a terminal split (:q closes it)",
+  " FINDING (in fzf: type to filter, Tab / S-Tab move, Enter opens)",
+  "   ,ff             find files",
+  "   ,fg             grep the project",
+  "   ,fb             open buffers",
+  "   Space e         file explorer (Enter opens, q closes)",
   "",
-  " LISTS (build errors, references)",
-  "   Tab / S-Tab     next / previous entry, shown in the code",
-  "   ]q / [q         the same, from anywhere",
-  "   Enter           jump to the entry and close the list",
-  "   q or Esc        close the list (q also man pages and :Asm)",
-  "   Space q         show the list again, or close it, from anywhere",
-  "",
-  " READING CODE",
-  "   K               man page for the word (libc first)",
-  "   gh or gK        clangd: type, signature, docs",
-  "   gd or ge        go to the definition",
-  "   Ctrl-o          jump back",
+  " READING CODE (the main config's keys)",
+  "   gd or ge        go to the definition (Ctrl-o jumps back)",
+  "   gr or gn        list everywhere it's used",
   "   gD or gE        go to the declaration",
   "   gI              go to the implementation",
   "   gy              go to the type definition",
-  "   gn or grr       list everywhere it's used",
-  "   grn             rename it everywhere",
+  "   K or gh         hover: type, signature, docs",
+  "   gK              signature help (Ctrl-k while typing)",
+  "   ]] / [[         next / previous use of the word",
+  "   ,cr             rename it everywhere",
+  "   ,ca / ,cA       code action / source action",
+  "   ,ss or Space o  symbols in the file (,sS / Space O: project)",
+  "   M               man page for the word (syscalls, libc first)",
   "",
   " PROBLEMS (the E and W in the margin)",
-  "   ]d              next error or warning, and its message",
-  "   [d              previous one, and its message",
+  "   Space Space     list them, errors first",
+  "   Space i         list all of them",
+  "   Space d         show or hide the list",
+  "   ]d / [d         next / previous one, with its message",
   "   Ctrl-w d        show the message again",
+  "",
+  " LISTS (problems, build errors, references)",
+  "   Tab / S-Tab     next / previous entry, shown in the code",
+  "   Enter           jump to the entry and close the list",
+  "   q or Esc        close the list",
+  "   ,qf             show the list again, or close it",
+  "   ]q / [q         next / previous entry from anywhere",
+  "",
+  " COMMANDS",
+  "   :w              save, formatted with clang-format (~/.clang-format)",
+  "   :make           build (make, or make <file>); problems open a list",
+  "   :Run [cmd]      make run, or ./<file>, in a split (q closes)",
+  "   :Debug [prog]   lldb on ./<file> in a split",
+  "   :Asm            the file's assembly beside it",
+  "   :Hex            hex view",
+  "   :Font [id]      this window's font",
+  "   Esc Esc         leave terminal mode in a split",
   "",
   " TYPING",
   "   Ctrl-x Ctrl-o   complete the word",
   "   Ctrl-n / Ctrl-p move through the suggestions",
-  "",
-  " FINDING (Tab / S-Tab move, Enter opens, Esc cancels)",
-  "   Space Space     files (also Space f)",
-  "   Space /         grep the project as you type",
-  "   Space ,         open buffers (also Space b)",
-  "   -               file browser (Enter opens, - goes up)",
-  "",
-  " COMMANDS",
-  "   :Font [id]      this window's font",
-  "   :Hex            hex view",
   "",
   " q, Esc or ? closes this. Search backwards with / and then N.",
   "",
@@ -654,11 +737,87 @@ local function buffers()
   end)
 end
 
-map("n", "<leader><space>", find_files, { desc = "find file" })
-map("n", "<leader>f", find_files, { desc = "find file" })
-map("n", "<leader>/", grep, { desc = "grep" })
-map("n", "<leader>,", buffers, { desc = "buffers" })
-map("n", "<leader>b", buffers, { desc = "buffers" })
-map("n", "-", "<cmd>Explore<cr>", { desc = "file browser" })
+-- the same keys as the main config's pickers
+map("n", "<leader>ff", find_files, { desc = "find files" })
+map("n", "<leader>fg", grep, { desc = "grep" })
+map("n", "<leader>fb", buffers, { desc = "buffers" })
+
+-- Space e: a plain explorer, netrw as a tree in a sidebar. Enter opens a
+-- file in the window next to it; q (or Space e again) closes it.
+vim.g.netrw_banner = 0
+vim.g.netrw_liststyle = 3
+vim.g.netrw_browse_split = 4
+vim.g.netrw_winsize = 25
+-- Opens on the working directory with the current file revealed: the folders
+-- on the way are opened and the cursor is put on it, like Snacks' explorer
+local function explorer()
+  if vim.t.netrw_lexbufnr and vim.fn.bufwinnr(vim.t.netrw_lexbufnr) ~= -1 then
+    vim.cmd("Lexplore") -- without a folder it toggles, so this closes it
+    return
+  end
+  local file = vim.fn.expand("%:p")
+  local cwd = vim.fn.getcwd()
+  vim.cmd("Lexplore " .. vim.fn.fnameescape(cwd))
+  if not vim.startswith(file, cwd .. "/") then
+    return -- the file is outside the tree
+  end
+  vim.wo.cursorline = true
+  vim.fn.cursor(1, 1) -- the tree reopens where it was left; search from the top
+  local parts = vim.split(file:sub(#cwd + 2), "/", { plain = true })
+  for depth, part in ipairs(parts) do
+    -- tree lines are "| " per level, then the name ("dir/", "exe*")
+    local name = part:gsub("\\", "\\\\") .. (depth < #parts and "/" or "")
+    if vim.fn.search("\\V\\^" .. ("| "):rep(depth) .. name .. "\\(*\\)\\=\\$", "W") == 0 then
+      return
+    end
+    -- open the folder with netrw's own key, unless it's open already (the
+    -- tree remembers, and Enter on an open folder would close it)
+    local child = ("| "):rep(depth + 1)
+    if depth < #parts and vim.fn.getline(vim.fn.line(".") + 1):sub(1, #child) ~= child then
+      vim.cmd.normal(vim.keycode("<CR>"))
+    end
+  end
+end
+map("n", "<space>e", explorer, { desc = "explorer" })
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "netrw",
+  callback = function(args)
+    vim.keymap.set("n", "q", function()
+      if vim.t.netrw_lexbufnr == args.buf then
+        vim.cmd("Lexplore")
+      elseif not pcall(vim.cmd.close) then
+        vim.cmd.bdelete()
+      end
+    end, { buffer = args.buf, nowait = true, desc = "close" })
+  end,
+})
+
+-- Space Space: the problems in the quickfix list, like the main config's
+-- Trouble "cascade": only errors while there are any, then warnings, ...
+map("n", "<space><space>", function()
+  local counts = vim.diagnostic.count()
+  for severity = vim.diagnostic.severity.ERROR, vim.diagnostic.severity.HINT do
+    if (counts[severity] or 0) > 0 then
+      vim.diagnostic.setqflist({ severity = severity, title = "Problems" })
+      return
+    end
+  end
+  vim.api.nvim_echo({ { "no problems" } }, false, {})
+end, { desc = "problems" })
+
+-- Space i: every problem, not just the worst kind; Space d shows or hides
+-- the list (like Trouble in the main config)
+map("n", "<space>i", function()
+  vim.diagnostic.setqflist({ title = "Problems" })
+end, { desc = "all problems" })
+map("n", "<space>d", function()
+  for _, win in ipairs(vim.fn.getwininfo()) do
+    if win.quickfix == 1 and win.loclist == 0 then
+      vim.cmd("cclose")
+      return
+    end
+  end
+  vim.diagnostic.setqflist({ title = "Problems" })
+end, { desc = "problems list" })
 map("n", "<esc>", "<cmd>nohlsearch<cr>")
 map("t", "<esc><esc>", "<c-\\><c-n>")
