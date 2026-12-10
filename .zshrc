@@ -140,3 +140,6 @@ export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 # Homebrew's dotnet lives in libexec; global tool apphosts (e.g. easy-dotnet's server) need DOTNET_ROOT to find it
 export DOTNET_ROOT="/opt/homebrew/opt/dotnet@10/libexec"
 export PATH="$PATH:$HOME/.dotnet/tools"
+
+# Added by Kiri: its docker and kiri commands (kiri setup --uninstall removes this)
+case ":$PATH:" in *":$HOME/.kiri/bin:"*) ;; *) export PATH="$PATH:$HOME/.kiri/bin" ;; esac
