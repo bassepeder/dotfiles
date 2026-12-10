@@ -92,6 +92,16 @@ if ! ls ~/Library/Fonts/PetMe642Y.ttf >/dev/null 2>&1; then
   rm -rf "$tmp"
 fi
 
+# rust-analyzer for Neovim
+if command -v rustup >/dev/null 2>&1; then
+  rustup default >/dev/null 2>&1 || rustup default stable
+  if rustup component add rust-analyzer >/dev/null 2>&1; then
+    echo "rust-analyzer is installed for the default Rust toolchain"
+  else
+    echo "⚠️  could not install rust-analyzer — try: rustup component add rust-analyzer"
+  fi
+fi
+
 # writes the generated kitty/bat/delta theme and font files (gitignored)
 "$DOTFILES/theme/theme" apply
 
