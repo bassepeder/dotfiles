@@ -53,6 +53,11 @@ if command -v eza >/dev/null; then
   alias lt='eza --tree'
 fi
 if command -v bat >/dev/null; then
+  # Rebuild bat's cache after a bat upgrade, otherwise every bat call fails
+  _bat_cache_ver=$(sed -n 's/^bat_version: //p' ~/.cache/bat/metadata.yaml 2>/dev/null)
+  [[ $_bat_cache_ver != ${$(bat --version)[2]} ]] && bat cache --build >/dev/null 2>&1
+  unset _bat_cache_ver
+
   alias cat='bat'
   # light/dark themes come from ~/.config/bat/config, written by theme/theme
   export MANPAGER="sh -c 'col -bx | bat -l man -p'"
