@@ -52,3 +52,19 @@ end), { desc = "Toggle TS Return Type Hints" })
 map("n", "<leader>tp", ts_hint_toggle("parameter name", function(on)
   return { parameterNames = { enabled = on and "all" or "none" } }
 end), { desc = "Toggle TS Parameter Name Hints" })
+
+-- Rust chaining hints are off by default (see plugins/lsp.lua); turn them on while
+-- untangling an iterator chain that won't compile
+map("n", "<leader>tc", function()
+  for _, client in ipairs(vim.lsp.get_clients({ name = "rust-analyzer" })) do
+    local chaining = client.settings["rust-analyzer"].inlayHints.chainingHints
+    chaining.enable = not chaining.enable
+    client:notify("workspace/didChangeConfiguration", { settings = client.settings })
+  end
+  -- rust-analyzer doesn't push new hints after a settings change, so ask again
+  -- once it has had a moment to apply the setting
+  vim.defer_fn(function()
+    vim.lsp.inlay_hint.enable(false, { bufnr = 0 })
+    vim.lsp.inlay_hint.enable(true, { bufnr = 0 })
+  end, 300)
+end, { desc = "Toggle Rust Chaining Hints" })

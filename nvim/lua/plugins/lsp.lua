@@ -230,6 +230,23 @@ return {
     },
   },
 
+  -- rust-analyzer runs through rustaceanvim (LazyVim rust extra), not nvim-lspconfig
+  {
+    "mrcjkb/rustaceanvim",
+    opts = {
+      server = {
+        default_settings = {
+          ["rust-analyzer"] = {
+            inlayHints = {
+              -- off: puts a type after every line of a multi-line .iter().map()... chain
+              chainingHints = { enable = false },
+            },
+          },
+        },
+      },
+    },
+  },
+
   {
     "mason-org/mason.nvim",
     opts = {
